@@ -14,7 +14,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# CUSTOM CSS - biar gak keliatan template default
+# CUSTOM CSS
 st.markdown("""
     <style>
     .main-header {
@@ -77,21 +77,23 @@ def load_semua_model():
     with open('model/ratings_clean.pkl', 'rb') as f:
         ratings = pickle.load(f)
 
-    # hitung ulang cosine similarity dari genre (cepat, tidak perlu file besar)
     tfidf = TfidfVectorizer()
     tfidf_matrix = tfidf.fit_transform(movies['genres_clean'])
-    cosine_sim = cosine_similarity(tfidf_matrix, tfidf_matrix)
 
-    return cosine_sim, model_svd, movies, indices, ratings
+    return tfidf_matrix, model_svd, movies, indices, ratings
 
-cosine_sim, model_svd, movies, indices, ratings = load_semua_model()
+tfidf_matrix, model_svd, movies, indices, ratings = load_semua_model()
+
+def get_sim_row(idx):
+    return cosine_similarity(tfidf_matrix[idx], tfidf_matrix).flatten()
 
 # FUNGSI CONTENT-BASED FILTERING
 def rekomendasi_content_based(judul_film, top_n=10):
     if judul_film not in indices:
         return None
     idx = indices[judul_film]
-    sim_scores = list(enumerate(cosine_sim[idx]))
+    sim_row = get_sim_row(idx)
+    sim_scores = list(enumerate(sim_row))
     sim_scores = sorted(sim_scores, key=lambda x: x[1], reverse=True)
     sim_scores = sim_scores[1:top_n+1]
     movie_indices = [i[0] for i in sim_scores]
@@ -118,7 +120,8 @@ def rekomendasi_hybrid(user_id, judul_film, top_n=10, alpha=0.5):
     if judul_film not in indices:
         return None
     idx = indices[judul_film]
-    content_scores = list(enumerate(cosine_sim[idx]))
+    sim_row = get_sim_row(idx)
+    content_scores = list(enumerate(sim_row))
     content_df = pd.DataFrame(content_scores, columns=['index', 'content_score'])
     content_df['movieId'] = movies.iloc[content_df['index']]['movieId'].values
 
@@ -141,7 +144,7 @@ def rekomendasi_hybrid(user_id, judul_film, top_n=10, alpha=0.5):
 st.markdown('<p class="main-header">🎬 CineMatch</p>', unsafe_allow_html=True)
 st.markdown('<p class="sub-header">Sistem Rekomendasi Film berbasis Content-Based, Collaborative Filtering, dan Hybrid — dataset MovieLens</p>', unsafe_allow_html=True)
 
-# METRIC RINGKASAN DATASET (bagian atas, biar keliatan "dashboard")
+# METRIC RINGKASAN DATASET
 col1, col2, col3, col4 = st.columns(4)
 col1.metric("Total Film", f"{movies['movieId'].nunique():,}")
 col2.metric("Total User", f"{ratings['userId'].nunique():,}")
@@ -178,7 +181,6 @@ with tab1:
                 st.write(f"Rekomendasi film mirip dengan **{judul_pilihan}**:")
                 st.dataframe(hasil, use_container_width=True)
 
-                # visualisasi interaktif skor similarity
                 fig = px.bar(
                     hasil.sort_values('similarity_score'),
                     x='similarity_score', y='title', orientation='h',
@@ -250,7 +252,6 @@ with tab2:
     colX, colY = st.columns(2)
 
     with colX:
-        # distribusi rating - interaktif
         rating_dist = ratings['rating'].value_counts().sort_index().reset_index()
         rating_dist.columns = ['rating', 'jumlah']
         fig1 = px.bar(rating_dist, x='rating', y='jumlah',
@@ -259,7 +260,6 @@ with tab2:
         st.plotly_chart(fig1, use_container_width=True)
 
     with colY:
-        # top genre - interaktif
         genre_list = movies['genres'].str.split('|').explode()
         genre_count = genre_list.value_counts().head(10).reset_index()
         genre_count.columns = ['genre', 'jumlah']
@@ -269,7 +269,6 @@ with tab2:
                                         '#e6395a', '#c22a47', '#ff9baf', '#ff7a95', '#d94867'])
         st.plotly_chart(fig2, use_container_width=True)
 
-    # film paling populer - interaktif, full width
     rating_count = ratings.groupby('movieId').size().reset_index(name='jumlah_rating')
     rating_avg = ratings.groupby('movieId')['rating'].mean().reset_index(name='rata_rata_rating')
     movie_stats = movies.merge(rating_count, on='movieId').merge(rating_avg, on='movieId')
